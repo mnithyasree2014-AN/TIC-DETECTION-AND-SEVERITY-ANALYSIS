@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuroTrace — Real-Time Tic Severity Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-0:#0b0f10; --bg-1:#10161a; --bg-2:#151d22; --panel-border:#233038;
+    --text-hi:#e7f1ee; --text-mid:#9db1ac; --text-dim:#5d7570;
+    --trace:#4fd8c4; --trace-dim:#245952;
+    --amber:#f2a93b; --amber-dim:#4a3416;
+    --red:#ef5b5b; --red-dim:#4a1f1f;
+    --green:#7fd67f; --green-dim:#254a25;
+    --purple:#a58cf0; --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background: radial-gradient(1200px 600px at 15% -10%, #101a1c 0%, transparent 60%), var(--bg-0);
+    color:var(--text-hi); font-family:'Space Grotesk', sans-serif; min-height:100vh; padding:28px;
+  }
+  .wrap{max-width:1180px;margin:0 auto;}
+  .topbar{display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:22px; padding-bottom:16px; border-bottom:1px solid var(--panel-border);}
+  .brand{display:flex; align-items:center; gap:12px;}
+  .brand-mark{width:34px;height:34px;border-radius:8px;background:linear-gradient(135deg,var(--trace),#2a8f80);display:flex;align-items:center;justify-content:center;font-weight:700;color:#06231e;font-size:15px;}
+  h1{font-size:19px;font-weight:600;margin:0;letter-spacing:0.2px;}
+  .subtitle{font-size:12.5px;color:var(--text-mid);margin-top:2px;font-family:'IBM Plex Mono',monospace;}
+  .status-cluster{display:flex;align-items:center;gap:18px;}
+  .status-pill{display:flex;align-items:center;gap:7px;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--text-mid); padding:6px 12px;border:1px solid var(--panel-border); border-radius:20px;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--text-dim);}
+  .dot.live{background:var(--red); box-shadow:0 0 0 3px var(--red-dim); animation:pulse 1.4s infinite;}
+  .dot.err{background:var(--amber); box-shadow:0 0 0 3px var(--amber-dim);}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  .timer{font-family:'IBM Plex Mono',monospace; font-size:13px; color:var(--text-hi);}
+  .grid{display:grid; grid-template-columns: 1.15fr 0.85fr; gap:20px;}
+  @media (max-width: 900px){ .grid{grid-template-columns:1fr;} }
+  .panel{background:var(--bg-1); border:1px solid var(--panel-border); border-radius:var(--radius); padding:16px;}
+  .panel-label{font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:0.06em; color:var(--text-dim); text-transform:uppercase; margin:0 0 10px;}
+  .video-shell{position:relative; width:100%; aspect-ratio:4/3; border-radius:8px; overflow:hidden; background:#05080a; border:1px solid var(--panel-border);}
+  video, canvas{position:absolute; top:0; left:0; width:100%; height:100%;}
+  video{object-fit:cover; transform:scaleX(-1);}
+  .video-overlay-top{position:absolute; top:10px; left:10px; right:10px; z-index:2; display:flex; justify-content:space-between; align-items:center; font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--trace); pointer-events:none;}
+  .video-idle{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:var(--text-dim); font-size:13px; z-index:1;}
+  .video-idle button{margin-top:4px;}
+  .cam-controls{display:flex; gap:10px; margin-top:12px;}
+  button{font-family:'Space Grotesk',sans-serif; font-size:13px; font-weight:500; background:var(--bg-2); color:var(--text-hi); border:1px solid var(--panel-border); padding:9px 16px; border-radius:8px; cursor:pointer; transition:border-color .15s, background .15s;}
+  button:hover{border-color:var(--trace); background:#16221f;}
+  button.primary{background:var(--trace); color:#06231e; border-color:var(--trace); font-weight:600;}
+  button.primary:hover{background:#5fe4cf;}
+  button:disabled{opacity:.4; cursor:not-allowed;}
+  button.stop{border-color:var(--red);}
+  button.stop:hover{background:#241213;}
+  .readout-row{display:flex; gap:10px; margin-top:12px;}
+  .readout{flex:1; background:var(--bg-2); border:1px solid var(--panel-border); border-radius:8px; padding:10px 12px;}
+  .readout .rlabel{font-size:10.5px; color:var(--text-dim); font-family:'IBM Plex Mono',monospace; text-transform:uppercase;}
+  .readout .rval{font-family:'IBM Plex Mono',monospace; font-size:19px; color:var(--trace); margin-top:2px;}
+  .metrics{display:flex; flex-direction:column; gap:10px;}
+  .metric{display:flex; align-items:center; justify-content:space-between; background:var(--bg-2); border:1px solid var(--panel-border); border-radius:8px; padding:11px 14px;}
+  .metric-left{display:flex; align-items:center; gap:11px;}
+  .metric-swatch{width:9px;height:9px;border-radius:2px;}
+  .metric-name{font-size:13.5px; color:var(--text-hi);}
+  .metric-cond{font-size:11px; color:var(--text-dim); font-family:'IBM Plex Mono',monospace;}
+  .metric-right{text-align:right;}
+  .metric-count{font-family:'IBM Plex Mono',monospace; font-size:20px; color:var(--text-hi);}
+  .metric-rate{font-size:10.5px; color:var(--text-mid); font-family:'IBM Plex Mono',monospace;}
+  .risk-panel{margin-top:18px;}
+  .risk-head{display:flex; align-items:baseline; justify-content:space-between; margin-bottom:12px;}
+  .risk-level{font-size:24px; font-weight:700;}
+  .risk-level.low{color:var(--green);}
+  .risk-level.moderate{color:var(--amber);}
+  .risk-level.high{color:var(--red);}
+  .risk-score{font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--text-mid);}
+  .risk-track{height:8px; border-radius:4px; background:var(--bg-2); overflow:hidden; display:flex; border:1px solid var(--panel-border);}
+  .risk-seg{flex:1; opacity:.35;}
+  .risk-seg.on{opacity:1;}
+  .risk-seg.low{background:var(--green);}
+  .risk-seg.moderate{background:var(--amber);}
+  .risk-seg.high{background:var(--red);}
+  .risk-note{margin-top:10px; font-size:12.5px; color:var(--text-mid); line-height:1.55;}
+  .conn-banner{margin-top:14px; font-size:12px; padding:9px 12px; border-radius:8px; border:1px solid var(--panel-border); color:var(--text-mid); font-family:'IBM Plex Mono',monospace;}
+  .conn-banner.bad{border-color:var(--red-dim); color:var(--red); background:#1a0f10;}
+  .conn-banner.good{border-color:var(--trace-dim); color:var(--trace); background:#0e1b19;}
+  .modules{margin-top:22px; padding-top:16px; border-top:1px solid var(--panel-border); display:flex; flex-wrap:wrap; gap:8px;}
+  .module-chip{font-family:'IBM Plex Mono',monospace; font-size:10.5px; color:var(--text-dim); border:1px solid var(--panel-border); border-radius:20px; padding:5px 10px;}
+  .module-chip.active{color:var(--trace); border-color:var(--trace-dim); background:#0e1b19;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark">NT</div>
+      <div>
+        <h1>NeuroTrace</h1>
+        <div class="subtitle">Real-Time Tic Severity Prediction · CNN–ANN Facial Landmark Analysis</div>
+      </div>
+    </div>
+    <div class="status-cluster">
+      <div class="status-pill"><span class="dot" id="backendDot"></span><span id="backendText">Backend not checked</span></div>
+      <div class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">Idle</span></div>
+      <div class="timer" id="sessionTimer">00:00:00</div>
+    </div>
+  </div>
+
+  <div class="grid">
+
+    <div class="panel">
+      <p class="panel-label">Module 2–3 · Capture &amp; preprocessing</p>
+      <div class="video-shell">
+        <video id="cam" autoplay muted playsinline></video>
+        <canvas id="captureCanvas" style="display:none;"></canvas>
+        <div class="video-overlay-top">
+          <span id="fpsLabel">-- fps</span>
+          <span id="faceLabel">no face</span>
+        </div>
+        <div class="video-idle" id="idleState">
+          <span>Camera is off</span>
+          <button class="primary" id="startBtn">Start monitoring</button>
+        </div>
+      </div>
+      <div class="cam-controls">
+        <button class="primary" id="startBtn2">Start monitoring</button>
+        <button class="stop" id="stopBtn" disabled>Stop &amp; release camera</button>
+      </div>
+
+      <p class="panel-label" style="margin-top:18px;">Module 4A · Extracted geometric features (from backend)</p>
+      <div class="readout-row">
+        <div class="readout"><div class="rlabel">EAR</div><div class="rval" id="earVal">0.00</div></div>
+        <div class="readout"><div class="rlabel">MAR</div><div class="rval" id="marVal">0.00</div></div>
+        <div class="readout"><div class="rlabel">Head yaw</div><div class="rval" id="yawVal">0.0°</div></div>
+      </div>
+
+      <div id="connBanner" class="conn-banner">Checking connection to backend at <code id="apiUrlLabel"></code> ...</div>
+    </div>
+
+    <div class="panel">
+      <p class="panel-label">Module 5 · Event detection (counts / min)</p>
+      <div class="metrics" id="metricsList"></div>
+
+      <div class="risk-panel">
+        <p class="panel-label">Module 9 · Risk level decision (from backend)</p>
+        <div class="risk-head">
+          <div class="risk-level low" id="riskLevel">Low</div>
+          <div class="risk-score">activity score <span id="riskScore">0</span>/100</div>
+        </div>
+        <div class="risk-track">
+          <div class="risk-seg low on" id="segLow"></div>
+          <div class="risk-seg moderate" id="segMod"></div>
+          <div class="risk-seg high" id="segHigh"></div>
+        </div>
+        <p class="risk-note" id="riskNote">Waiting for session data — start monitoring to compute a live risk level.</p>
+      </div>
+
+      <div class="modules" id="moduleChips"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+   CONFIG — point this at your Flask backend
+   ========================================================================= */
+const API_BASE = "http://127.0.0.1:5000";
+const SEND_INTERVAL_MS = 400; // how often a frame is sent to the backend
+
+document.getElementById('apiUrlLabel').textContent = API_BASE;
+
+const els = {
+  cam: document.getElementById('cam'),
+  captureCanvas: document.getElementById('captureCanvas'),
+  idleState: document.getElementById('idleState'),
+  startBtn: document.getElementById('startBtn'),
+  startBtn2: document.getElementById('startBtn2'),
+  stopBtn: document.getElementById('stopBtn'),
+  statusDot: document.getElementById('statusDot'),
+  statusText: document.getElementById('statusText'),
+  backendDot: document.getElementById('backendDot'),
+  backendText: document.getElementById('backendText'),
+  sessionTimer: document.getElementById('sessionTimer'),
+  fpsLabel: document.getElementById('fpsLabel'),
+  faceLabel: document.getElementById('faceLabel'),
+  earVal: document.getElementById('earVal'),
+  marVal: document.getElementById('marVal'),
+  yawVal: document.getElementById('yawVal'),
+  metricsList: document.getElementById('metricsList'),
+  riskLevel: document.getElementById('riskLevel'),
+  riskScore: document.getElementById('riskScore'),
+  riskNote: document.getElementById('riskNote'),
+  segLow: document.getElementById('segLow'),
+  segMod: document.getElementById('segMod'),
+  segHigh: document.getElementById('segHigh'),
+  moduleChips: document.getElementById('moduleChips'),
+  connBanner: document.getElementById('connBanner'),
+};
+
+const EVENTS = [
+  { key:'blink',   name:'Blink',        cond:'EAR < Th',            color:'var(--trace)' },
+  { key:'yawn',    name:'Yawn',         cond:'MAR > Th',            color:'var(--purple)' },
+  { key:'jerk',    name:'Head jerk',    cond:'Δangle > Th',         color:'var(--amber)' },
+  { key:'shake',   name:'Head shake',   cond:'L↔R pattern',         color:'#5aa9e6' },
+  { key:'zigzag',  name:'Nose zig-zag', cond:'nose (x,y) pattern',  color:'var(--red)' },
+];
+
+const MODULES = [
+  '1. Initialization','2. Video capture','3. Preprocessing','4A. Feature extraction (CNN)',
+  '4B. Classification (ANN)','5. Event detection','6. User interaction','7. Final computation',
+  '8. Risk assessment','9. Result display'
+];
+els.moduleChips.innerHTML = MODULES.map(m => `<span class="module-chip" data-m="${m}">${m}</span>`).join('');
+
+function renderMetrics(){
+  els.metricsList.innerHTML = EVENTS.map(e => `
+    <div class="metric" id="metric-${e.key}">
+      <div class="metric-left">
+        <span class="metric-swatch" style="background:${e.color}"></span>
+        <div><div class="metric-name">${e.name}</div><div class="metric-cond">${e.cond}</div></div>
+      </div>
+      <div class="metric-right">
+        <div class="metric-count" id="count-${e.key}">0</div>
+        <div class="metric-rate" id="rate-${e.key}">0.0 / min</div>
+      </div>
+    </div>
+  `).join('');
+}
+renderMetrics();
+
+function setActiveModule(name){
+  document.querySelectorAll('.module-chip').forEach(c => c.classList.toggle('active', c.dataset.m === name));
+}
+
+/* ---- Backend health check ---- */
+async function checkBackend(){
+  try{
+    const res = await fetch(`${API_BASE}/health`);
+    if(res.ok){
+      els.backendDot.className = 'dot live';
+      els.backendText.textContent = 'Backend connected';
+      els.connBanner.className = 'conn-banner good';
+      els.connBanner.textContent = `Connected to backend at ${API_BASE}`;
+      return true;
+    }
+  }catch(err){}
+  els.backendDot.className = 'dot err';
+  els.backendText.textContent = 'Backend unreachable';
+  els.connBanner.className = 'conn-banner bad';
+  els.connBanner.innerHTML = `Cannot reach backend at <code>${API_BASE}</code>. Make sure <code>python backend.py</code> is running in a terminal.`;
+  return false;
+}
+checkBackend();
+setInterval(checkBackend, 5000);
+
+/* ---- Camera lifecycle ---- */
+let stream = null;
+let running = false;
+let sessionStart = null;
+let sendTimer = null;
+let lastFrameTime = performance.now();
+
+async function startMonitoring(){
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode:'user' }, audio:false });
+  }catch(err){
+    els.faceLabel.textContent = 'camera denied';
+    return;
+  }
+  els.cam.srcObject = stream;
+  await els.cam.play();
+
+  els.idleState.style.display = 'none';
+  running = true;
+  sessionStart = performance.now();
+  els.statusDot.classList.add('live');
+  els.statusText.textContent = 'Recording';
+  els.startBtn.disabled = els.startBtn2.disabled = true;
+  els.stopBtn.disabled = false;
+  setActiveModule('2. Video capture');
+
+  await fetch(`${API_BASE}/reset_session`, { method: 'POST' }).catch(()=>{});
+
+  tickTimer();
+  sendTimer = setInterval(sendFrameToBackend, SEND_INTERVAL_MS);
+}
+
+function stopMonitoring(){
+  running = false;
+  if(sendTimer) clearInterval(sendTimer);
+  if(stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+  els.idleState.style.display = 'flex';
+  els.statusDot.classList.remove('live');
+  els.statusText.textContent = 'Idle';
+  els.startBtn.disabled = els.startBtn2.disabled = false;
+  els.stopBtn.disabled = true;
+  els.faceLabel.textContent = 'no face';
+}
+
+els.startBtn.onclick = startMonitoring;
+els.startBtn2.onclick = startMonitoring;
+els.stopBtn.onclick = stopMonitoring;
+
+function tickTimer(){
+  if(!running) return;
+  const elapsed = Math.floor((performance.now() - sessionStart)/1000);
+  const h = String(Math.floor(elapsed/3600)).padStart(2,'0');
+  const m = String(Math.floor((elapsed%3600)/60)).padStart(2,'0');
+  const s = String(elapsed%60).padStart(2,'0');
+  els.sessionTimer.textContent = `${h}:${m}:${s}`;
+  setTimeout(tickTimer, 500);
+}
+
+/* =========================================================================
+   MODULE 2 — capture a frame from <video>, send to backend, render response
+   ========================================================================= */
+async function sendFrameToBackend(){
+  if(!running) return;
+
+  const now = performance.now();
+  const fps = 1000/(now-lastFrameTime);
+  lastFrameTime = now;
+  els.fpsLabel.textContent = `${fps.toFixed(0)} fps`;
+
+  const canvas = els.captureCanvas;
+  canvas.width = 480;
+  canvas.height = 360;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(els.cam, 0, 0, canvas.width, canvas.height);
+  const base64Image = canvas.toDataURL('image/jpeg', 0.7);
+
+  setActiveModule('3. Preprocessing');
+
+  try{
+    const res = await fetch(`${API_BASE}/analyze_frame`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: base64Image }),
+    });
+    const data = await res.json();
+    handleBackendResponse(data);
+  }catch(err){
+    els.faceLabel.textContent = 'backend error';
+  }
+}
+
+function handleBackendResponse(data){
+  els.faceLabel.textContent = data.face_detected ? 'face locked' : 'no face';
+
+  if(data.face_detected && data.features){
+    setActiveModule('4A. Feature extraction (CNN)');
+    els.earVal.textContent = data.features.ear.toFixed(2);
+    els.marVal.textContent = data.features.mar.toFixed(2);
+    els.yawVal.textContent = `${data.features.yaw.toFixed(1)}°`;
+  }
+
+  if(data.classification){
+    setActiveModule('4B. Classification (ANN)');
+  }
+
+  if(data.events_fired_this_frame && data.events_fired_this_frame.length){
+    setActiveModule('5. Event detection');
+    data.events_fired_this_frame.forEach(key => {
+      const card = document.getElementById(`metric-${key}`);
+      if(card){ card.style.borderColor = 'var(--trace)'; setTimeout(()=>{ card.style.borderColor = 'var(--panel-border)'; }, 220); }
+    });
+  }
+
+  if(data.events){
+    const elapsedMin = sessionStart ? Math.max((performance.now()-sessionStart)/60000, 1/60) : 1;
+    EVENTS.forEach(e => {
+      const count = data.events[e.key] || 0;
+      document.getElementById(`count-${e.key}`).textContent = count;
+      document.getElementById(`rate-${e.key}`).textContent = `${(count/elapsedMin).toFixed(1)} / min`;
+    });
+  }
+
+  if(data.risk){
+    setActiveModule('9. Result display');
+    const level = data.risk.level.toLowerCase();
+    els.riskScore.textContent = data.risk.score;
+    els.riskLevel.textContent = data.risk.level;
+    els.riskLevel.className = `risk-level ${level}`;
+    els.segLow.classList.toggle('on', level==='low');
+    els.segMod.classList.toggle('on', level==='moderate');
+    els.segHigh.classList.toggle('on', level==='high');
+    els.riskNote.textContent = data.classification
+      ? `ANN classification: ${data.classification.behavior_class} (confidence ${(data.classification.confidence*100).toFixed(0)}%).`
+      : 'Waiting for classification.';
+  }
+}
+
+window.addEventListener('beforeunload', () => { if(stream) stream.getTracks().forEach(t=>t.stop()); });
+</script>
+</body>
+</html>
